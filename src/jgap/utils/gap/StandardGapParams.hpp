@@ -9,12 +9,15 @@
 #include "jgap/core/atomic/species/composition/Species2Sorted.hpp"
 #include "jgap/core/atomic/species/composition/Species3AtomicSorted.hpp"
 #include "jgap/core/transform/nbody/2b/eam/EamPairFunction.hpp"
+#include "jgap/impl/transform/manybody/SoapParams.hpp"
 
 namespace jgap::utils {
 
     enum class EamPairFunctionType { FSGen2, FSGen3, Coscutoff, Polycutoff };
 
     enum class ThreeBodyTransformationType { Angle3b, Distances };
+
+    enum class SoapSparsifierType { CUR, FPS, Random };
 
     struct StandardGap2bParams {
         std::optional<Species2Sorted> species{}; // If not provided, applies as non-species default
@@ -52,6 +55,28 @@ namespace jgap::utils {
         bool operator==(const StandardGap3bParams& other) const = default;
     };
 
+    struct StandardGapSoapParams {
+        std::optional<Species> species{}; // Central species; if not provided, applies per species in training_data
+        std::vector<Species> neighbour_species{}; // If empty, uses all species in training_data
+        double cutoff = 5.0;
+        double cutoff_width = 0.5;
+        size_t n_max = 8;
+        size_t l_max = 6;
+        double atom_sigma = 0.5;
+        SoapRadialBasis radial_basis = SoapRadialBasis::GTO;
+        double central_weight = 1.0;
+        std::optional<bool> central_reference_all_species{}; // Defaults to true for 1 species, false for >1
+        bool diagonal_radial = false;
+        bool normalise = true;
+        double covariance_sigma0 = 0.0;
+        size_t n_sparse = 500;
+        SoapSparsifierType sparsifier_type = SoapSparsifierType::CUR;
+        double energy_scale = 1.0;
+        double zeta = 4.0;
+
+        bool operator==(const StandardGapSoapParams& other) const = default;
+    };
+
     struct StandardGapParams {
         size_t seed = 42;
 
@@ -66,11 +91,13 @@ namespace jgap::utils {
         std::optional<StandardGap2bParams> default_2b = StandardGap2bParams{};
         std::optional<StandardGapEamParams> default_eam = StandardGapEamParams{};
         std::optional<StandardGap3bParams> default_3b = StandardGap3bParams{};
+        std::optional<StandardGapSoapParams> default_soap = std::nullopt;
 
         // Species-specific parameters (multiple per species combo allowed)
         std::vector<StandardGap2bParams> species_2b = {};
         std::vector<StandardGapEamParams> species_eam = {};
         std::vector<StandardGap3bParams> species_3b = {};
+        std::vector<StandardGapSoapParams> species_soap = {};
     };
 }
 

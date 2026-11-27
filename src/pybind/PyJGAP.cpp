@@ -24,7 +24,15 @@
 #include "jgap/core/fit/gap/regularization/SimpleRegularizationRules.hpp"
 #include "jgap/core/potentials/Cutoffs.hpp"
 #include "jgap/core/potentials/Potential.hpp"
+#include "jgap/core/potentials/gap/GapPotential.hpp"
+#include "jgap/core/potentials/gap/component/DynamicGapComponent.hpp"
+#include "jgap/impl/kernels/DotProductKernel.hpp"
+#include "jgap/impl/sparsification/CurSparsifier.hpp"
+#include "jgap/impl/sparsification/FpsSparsifier.hpp"
+#include "jgap/impl/sparsification/RandomSparsifier.hpp"
+#include "jgap/impl/transform/manybody/SoapDescriptor.hpp"
 #include "jgap/impl/transform/nbody/3b/Distances3bTransformation.hpp"
+#include "jgap/serialization/SerializationRegistry.hpp"
 #include "jgap/core/io/xyz/XYZData.hpp"
 #include "jgap/io/PotentialLoader.hpp"
 #include "jgap/utils/gap/StandardGapFit.hpp"
@@ -220,6 +228,26 @@ namespace {
         if (obj.is_none()) return res;
         for (const auto& item : obj) {
             res.push_back(item.cast<utils::StandardGap3bParams>());
+        }
+        return res;
+    }
+
+    inline std::vector<Species> parseSpeciesList(const py::object& obj) {
+        std::vector<Species> res;
+        if (obj.is_none()) return res;
+        for (const auto& item : obj) {
+            if (py::isinstance<Species>(item)) res.push_back(item.cast<Species>());
+            else if (py::isinstance<py::str>(item)) res.emplace_back(item.cast<std::string>());
+            else throw std::invalid_argument("Expected list of Species or str");
+        }
+        return res;
+    }
+
+    inline std::vector<utils::StandardGapSoapParams> parseSoapParamsList(const py::object& obj) {
+        std::vector<utils::StandardGapSoapParams> res;
+        if (obj.is_none()) return res;
+        for (const auto& item : obj) {
+            res.push_back(item.cast<utils::StandardGapSoapParams>());
         }
         return res;
     }
@@ -688,23 +716,25 @@ PYBIND11_MODULE(_jgap, m) {
     py::class_<ScaledRegularizationRules, RegularizationRules, std::shared_ptr<ScaledRegularizationRules>>(m, "ScaledRegularizationRules")
         .def(py::init<std::shared_ptr<RegularizationRules>, double, double>(),
              py::arg("base_rules"),
-             py::arg("force_scale") = 1.0,
-             py::arg("min_scale") = 1.0)
+             py::arg("f") = 0.01,
+             py::arg("f_min") = 0.01)
         .def(py::init<PerConfigTypeSigmas, double, double>(),
              py::arg("base_sigmas"),
-             py::arg("force_scale") = 1.0,
-             py::arg("min_scale") = 1.0)
+             py::arg("f") = 0.01,
+             py::arg("f_min") = 0.01)
         .def(py::init<double, double, double, double, double, double>(),
              py::arg("energy_sigma_per_atom") = 0.001,
-             py::arg("force_component_sigma") = 0.05,
-             py::arg("virials_iso_sigma_per_atom") = 0.1,
-             py::arg("virials_aniso_sigmas_per_atom") = 0.02,
-             py::arg("force_scale") = 1.0,
-             py::arg("min_scale") = 1.0)
+             py::arg("force_component_sigma") = 0.0001,
+             py::arg("virials_iso_sigma_per_atom") = 0.02,
+             py::arg("virials_aniso_sigmas_per_atom") = 0.002,
+             py::arg("f") = 0.01,
+             py::arg("f_min") = 0.01)
+        .def_property_readonly("f", &ScaledRegularizationRules::getF)
+        .def_property_readonly("f_min", &ScaledRegularizationRules::getFMin)
         .def_property_readonly("force_scale", &ScaledRegularizationRules::getForceScale)
         .def_property_readonly("min_scale", &ScaledRegularizationRules::getMinScale)
         .def("__repr__", [](const ScaledRegularizationRules& r) {
-            return "<ScaledRegularizationRules force_scale=" + std::to_string(r.getForceScale()) + ">";
+            return "<ScaledRegularizationRules f=" + std::to_string(r.getF()) + " f_min=" + std::to_string(r.getFMin()) + ">";
         });
 
     // =========================================================================
@@ -731,6 +761,189 @@ PYBIND11_MODULE(_jgap, m) {
         .value("Angle3b", utils::ThreeBodyTransformationType::Angle3b)
         .value("Distances", utils::ThreeBodyTransformationType::Distances)
         .export_values();
+
+    // =========================================================================
+    // SOAP Enums, Descriptor, Kernels & Sparsifiers
+    // =========================================================================
+    py::enum_<SoapRadialBasis>(m, "SoapRadialBasis")
+        .value("EquispacedGauss", SoapRadialBasis::EquispacedGauss)
+        .value("GTO", SoapRadialBasis::GTO)
+        .value("Poly", SoapRadialBasis::Poly)
+        .export_values();
+
+    py::enum_<utils::SoapSparsifierType>(m, "SoapSparsifierType")
+        .value("CUR", utils::SoapSparsifierType::CUR)
+        .value("FPS", utils::SoapSparsifierType::FPS)
+        .value("Random", utils::SoapSparsifierType::Random)
+        .export_values();
+
+    py::class_<SoapParams>(m, "SoapParams")
+        .def(py::init([](
+            double cutoff,
+            double cutoff_transition_width,
+            int cutoff_dexp,
+            double cutoff_scale,
+            double cutoff_rate,
+            size_t l_max,
+            size_t n_max,
+            double atom_sigma,
+            SoapRadialBasis radial_basis,
+            double central_weight,
+            bool central_reference_all_species,
+            bool diagonal_radial,
+            bool normalise,
+            double covariance_sigma0,
+            double basis_error_exponent,
+            bool do_two_l_plus_one,
+            py::object central_species,
+            py::object neighbour_species
+        ) {
+            SoapParams p;
+            p.cutoff = cutoff;
+            p.cutoff_transition_width = cutoff_transition_width;
+            p.cutoff_dexp = cutoff_dexp;
+            p.cutoff_scale = cutoff_scale;
+            p.cutoff_rate = cutoff_rate;
+            p.l_max = l_max;
+            p.n_max = n_max;
+            p.atom_sigma = atom_sigma;
+            p.radial_basis = radial_basis;
+            p.central_weight = central_weight;
+            p.central_reference_all_species = central_reference_all_species;
+            p.diagonal_radial = diagonal_radial;
+            p.normalise = normalise;
+            p.covariance_sigma0 = covariance_sigma0;
+            p.basis_error_exponent = basis_error_exponent;
+            p.do_two_l_plus_one = do_two_l_plus_one;
+            p.central_species = parseSpeciesList(central_species);
+            p.neighbour_species = parseSpeciesList(neighbour_species);
+            return p;
+        }),
+        py::arg("cutoff") = 5.0,
+        py::arg("cutoff_transition_width") = 0.5,
+        py::arg("cutoff_dexp") = 0,
+        py::arg("cutoff_scale") = 1.0,
+        py::arg("cutoff_rate") = 1.0,
+        py::arg("l_max") = 6,
+        py::arg("n_max") = 8,
+        py::arg("atom_sigma") = 0.5,
+        py::arg("radial_basis") = SoapRadialBasis::GTO,
+        py::arg("central_weight") = 1.0,
+        py::arg("central_reference_all_species") = false,
+        py::arg("diagonal_radial") = false,
+        py::arg("normalise") = true,
+        py::arg("covariance_sigma0") = 0.0,
+        py::arg("basis_error_exponent") = 10.0,
+        py::arg("do_two_l_plus_one") = true,
+        py::arg("central_species") = py::none(),
+        py::arg("neighbour_species") = py::none())
+        .def_readwrite("cutoff", &SoapParams::cutoff)
+        .def_readwrite("cutoff_transition_width", &SoapParams::cutoff_transition_width)
+        .def_readwrite("cutoff_dexp", &SoapParams::cutoff_dexp)
+        .def_readwrite("cutoff_scale", &SoapParams::cutoff_scale)
+        .def_readwrite("cutoff_rate", &SoapParams::cutoff_rate)
+        .def_readwrite("l_max", &SoapParams::l_max)
+        .def_readwrite("n_max", &SoapParams::n_max)
+        .def_readwrite("atom_sigma", &SoapParams::atom_sigma)
+        .def_readwrite("radial_basis", &SoapParams::radial_basis)
+        .def_readwrite("central_weight", &SoapParams::central_weight)
+        .def_readwrite("central_reference_all_species", &SoapParams::central_reference_all_species)
+        .def_readwrite("diagonal_radial", &SoapParams::diagonal_radial)
+        .def_readwrite("normalise", &SoapParams::normalise)
+        .def_readwrite("covariance_sigma0", &SoapParams::covariance_sigma0)
+        .def_readwrite("basis_error_exponent", &SoapParams::basis_error_exponent)
+        .def_readwrite("do_two_l_plus_one", &SoapParams::do_two_l_plus_one)
+        .def_property("central_species",
+            [](const SoapParams& p) { return p.central_species; },
+            [](SoapParams& p, const py::object& obj) { p.central_species = parseSpeciesList(obj); })
+        .def_property("neighbour_species",
+            [](const SoapParams& p) { return p.neighbour_species; },
+            [](SoapParams& p, const py::object& obj) { p.neighbour_species = parseSpeciesList(obj); });
+
+    py::class_<DynamicDescriptorGenerator, std::shared_ptr<DynamicDescriptorGenerator>>(m, "DynamicDescriptorGenerator");
+
+    py::class_<SoapDescriptor, DynamicDescriptorGenerator, std::shared_ptr<SoapDescriptor>>(m, "SoapDescriptor")
+        .def(py::init<SoapParams>(), py::arg("params"))
+        .def_property_readonly("dim", &SoapDescriptor::getDim)
+        .def_property_readonly("cutoff", [](const SoapDescriptor& s) { return s.getCutoffs().maxOverall(); })
+        .def_property_readonly("params", &SoapDescriptor::getParams)
+        .def("compute", [](const SoapDescriptor& desc, const Atoms& atoms) {
+            NeighbourLists nl(atoms, desc.getCutoffs().maxOverall());
+            auto vals = desc.computeValues(nl);
+            const size_t n = vals.getNumDescriptors();
+            const size_t d = vals.getDim();
+            py::array_t<double> arr({n, d});
+            if (n > 0 && d > 0) {
+                std::memcpy(arr.mutable_data(), vals.getData().data(), n * d * sizeof(double));
+            }
+            return arr;
+        }, py::arg("atoms"), "Compute SOAP descriptor matrix (n_descriptors, dim) for an Atoms structure")
+        .def("__repr__", [](const SoapDescriptor& s) {
+            return "<SoapDescriptor dim=" + std::to_string(s.getDim())
+                   + ", cutoff=" + std::to_string(s.getCutoffs().maxOverall()) + ">";
+        });
+
+    py::class_<DynamicKernel, std::shared_ptr<DynamicKernel>>(m, "DynamicKernel");
+
+    py::class_<DotProductKernel, DynamicKernel, std::shared_ptr<DotProductKernel>>(m, "DotProductKernel")
+        .def(py::init<double, double>(), py::arg("energy_scale") = 1.0, py::arg("zeta") = 4.0)
+        .def_property_readonly("energy_scale", &DotProductKernel::getEnergyScale)
+        .def_property_readonly("zeta", &DotProductKernel::getZeta)
+        .def("__repr__", [](const DotProductKernel& k) {
+            return "<DotProductKernel energy_scale=" + std::to_string(k.getEnergyScale())
+                   + ", zeta=" + std::to_string(k.getZeta()) + ">";
+        });
+
+    py::class_<DynamicSparsifier, std::shared_ptr<DynamicSparsifier>>(m, "DynamicSparsifier");
+
+    py::class_<CurSparsifier, DynamicSparsifier, std::shared_ptr<CurSparsifier>>(m, "CurSparsifier")
+        .def(py::init<size_t, size_t, std::optional<size_t>, size_t>(),
+             py::arg("seed") = 42,
+             py::arg("n_sparse_points") = 500,
+             py::arg("rank") = std::nullopt,
+             py::arg("n_iter") = 0);
+
+    py::class_<FpsSparsifier, DynamicSparsifier, std::shared_ptr<FpsSparsifier>>(m, "FpsSparsifier")
+        .def(py::init<size_t, size_t>(), py::arg("seed") = 42, py::arg("n_sparse_points") = 500);
+
+    py::class_<RandomSparsifier, DynamicSparsifier, std::shared_ptr<RandomSparsifier>>(m, "RandomSparsifier")
+        .def(py::init<size_t, size_t>(), py::arg("seed") = 42, py::arg("n_sparse_points") = 500);
+
+    py::class_<DynamicGapComponent, std::shared_ptr<DynamicGapComponent>>(m, "DynamicGapComponent")
+        .def(py::init([](
+            const std::shared_ptr<DynamicDescriptorGenerator>& desc,
+            const std::shared_ptr<DynamicKernel>& kernel,
+            const DynamicSparsifier& sparsifier,
+            const std::vector<Atoms>& training_data,
+            const std::vector<double>& optional_coeffs
+        ) {
+            return std::make_shared<DynamicGapComponent>(
+                ValuePtr<DynamicDescriptorGenerator>(std::unique_ptr<DynamicDescriptorGenerator>(desc->clone())),
+                ValuePtr<DynamicKernel>(std::unique_ptr<DynamicKernel>(kernel->clone())),
+                sparsifier,
+                training_data,
+                optional_coeffs
+            );
+        }),
+        py::arg("descriptor"),
+        py::arg("kernel"),
+        py::arg("sparsifier"),
+        py::arg("training_data"),
+        py::arg("coefficients") = std::vector<double>{})
+        .def_property_readonly("n_sparse_points", &DynamicGapComponent::nSparsePoints)
+        .def_property_readonly("coefficients", &DynamicGapComponent::getCoefficients)
+        .def("set_coefficients", [](DynamicGapComponent& c, const std::vector<double>& v) { c.setCoefficients(v); });
+
+    py::class_<GapPotential, Potential, std::shared_ptr<GapPotential>>(m, "GapPotential")
+        .def(py::init<>())
+        .def("add_component", [](GapPotential& pot, const DynamicGapComponent& comp) {
+            pot.addComponent(ValuePtr<GapComponent>(comp));
+        })
+        .def("n_components", [](const GapPotential& pot) { return pot.getComponents().size(); })
+        .def("set_coefficients", &GapPotential::setCoefficients)
+        .def("save", [](const GapPotential& pot, const std::string& filename) {
+            SerializationRegistry<Potential>::serialize(ValuePtr<Potential>(pot), filename);
+        }, py::arg("filename"));
 
     // =========================================================================
     // StandardGap 2b, Eam, 3b Params
@@ -893,6 +1106,105 @@ PYBIND11_MODULE(_jgap, m) {
         })
         .def("__eq__", &utils::StandardGap3bParams::operator==);
 
+    py::class_<utils::StandardGapSoapParams>(m, "StandardGapSoapParams")
+        .def(py::init([](
+            py::object species,
+            py::object neighbour_species,
+            double cutoff,
+            double cutoff_width,
+            size_t n_max,
+            size_t l_max,
+            double atom_sigma,
+            SoapRadialBasis radial_basis,
+            double central_weight,
+            std::optional<bool> central_reference_all_species,
+            bool diagonal_radial,
+            bool normalise,
+            double covariance_sigma0,
+            size_t n_sparse,
+            utils::SoapSparsifierType sparsifier_type,
+            double energy_scale,
+            double zeta
+        ) {
+            utils::StandardGapSoapParams p;
+            p.species = parseSpeciesOpt(species);
+            p.neighbour_species = parseSpeciesList(neighbour_species);
+            p.cutoff = cutoff;
+            p.cutoff_width = cutoff_width;
+            p.n_max = n_max;
+            p.l_max = l_max;
+            p.atom_sigma = atom_sigma;
+            p.radial_basis = radial_basis;
+            p.central_weight = central_weight;
+            p.central_reference_all_species = central_reference_all_species;
+            p.diagonal_radial = diagonal_radial;
+            p.normalise = normalise;
+            p.covariance_sigma0 = covariance_sigma0;
+            p.n_sparse = n_sparse;
+            p.sparsifier_type = sparsifier_type;
+            p.energy_scale = energy_scale;
+            p.zeta = zeta;
+            return p;
+        }),
+        py::arg("species") = py::none(),
+        py::arg("neighbour_species") = py::none(),
+        py::arg("cutoff") = 5.0,
+        py::arg("cutoff_width") = 0.5,
+        py::arg("n_max") = 8,
+        py::arg("l_max") = 6,
+        py::arg("atom_sigma") = 0.5,
+        py::arg("radial_basis") = SoapRadialBasis::GTO,
+        py::arg("central_weight") = 1.0,
+        py::arg("central_reference_all_species") = std::nullopt,
+        py::arg("diagonal_radial") = false,
+        py::arg("normalise") = true,
+        py::arg("covariance_sigma0") = 0.0,
+        py::arg("n_sparse") = 500,
+        py::arg("sparsifier_type") = utils::SoapSparsifierType::CUR,
+        py::arg("energy_scale") = 1.0,
+        py::arg("zeta") = 4.0)
+        .def_property("species",
+            [](const utils::StandardGapSoapParams& p) -> py::object {
+                if (p.species) return py::cast(*p.species);
+                return py::none();
+            },
+            [](utils::StandardGapSoapParams& p, py::object val) {
+                p.species = parseSpeciesOpt(val);
+            })
+        .def_property("neighbour_species",
+            [](const utils::StandardGapSoapParams& p) { return p.neighbour_species; },
+            [](utils::StandardGapSoapParams& p, const py::object& obj) {
+                p.neighbour_species = parseSpeciesList(obj);
+            })
+        .def_readwrite("cutoff", &utils::StandardGapSoapParams::cutoff)
+        .def_readwrite("cutoff_width", &utils::StandardGapSoapParams::cutoff_width)
+        .def_readwrite("n_max", &utils::StandardGapSoapParams::n_max)
+        .def_readwrite("l_max", &utils::StandardGapSoapParams::l_max)
+        .def_readwrite("atom_sigma", &utils::StandardGapSoapParams::atom_sigma)
+        .def_readwrite("radial_basis", &utils::StandardGapSoapParams::radial_basis)
+        .def_readwrite("central_weight", &utils::StandardGapSoapParams::central_weight)
+        .def_readwrite("central_reference_all_species", &utils::StandardGapSoapParams::central_reference_all_species)
+        .def_readwrite("diagonal_radial", &utils::StandardGapSoapParams::diagonal_radial)
+        .def_readwrite("normalise", &utils::StandardGapSoapParams::normalise)
+        .def_readwrite("covariance_sigma0", &utils::StandardGapSoapParams::covariance_sigma0)
+        .def_readwrite("n_sparse", &utils::StandardGapSoapParams::n_sparse)
+        .def_readwrite("sparsifier_type", &utils::StandardGapSoapParams::sparsifier_type)
+        .def_readwrite("energy_scale", &utils::StandardGapSoapParams::energy_scale)
+        .def_readwrite("zeta", &utils::StandardGapSoapParams::zeta)
+        .def("__repr__", [](const utils::StandardGapSoapParams& p) {
+            std::ostringstream oss;
+            oss << "<StandardGapSoapParams species=" << (p.species ? p.species->symbol() : "None")
+                << ", cutoff=" << p.cutoff
+                << ", n_max=" << p.n_max
+                << ", l_max=" << p.l_max
+                << ", atom_sigma=" << p.atom_sigma
+                << ", n_sparse=" << p.n_sparse
+                << ", energy_scale=" << p.energy_scale
+                << ", zeta=" << p.zeta << ">";
+            return oss.str();
+        })
+        .def("__eq__", &utils::StandardGapSoapParams::operator==);
+
     // =========================================================================
     // StandardGapParams
     // =========================================================================
@@ -904,9 +1216,11 @@ PYBIND11_MODULE(_jgap, m) {
             std::optional<utils::StandardGap2bParams> default_2b,
             std::optional<utils::StandardGapEamParams> default_eam,
             std::optional<utils::StandardGap3bParams> default_3b,
+            std::optional<utils::StandardGapSoapParams> default_soap,
             py::object species_2b,
             py::object species_eam,
             py::object species_3b,
+            py::object species_soap,
             // Legacy kwargs for backward compatibility
             std::optional<double> cutoff2,
             std::optional<double> cutoff2_width,
@@ -933,9 +1247,11 @@ PYBIND11_MODULE(_jgap, m) {
             p.default_2b = default_2b;
             p.default_eam = default_eam;
             p.default_3b = default_3b;
+            p.default_soap = default_soap;
             p.species_2b = parse2bParamsList(species_2b);
             p.species_eam = parseEamParamsList(species_eam);
             p.species_3b = parse3bParamsList(species_3b);
+            p.species_soap = parseSoapParamsList(species_soap);
 
             // Apply legacy kwargs if default was retained
             if (p.default_2b) {
@@ -981,9 +1297,11 @@ PYBIND11_MODULE(_jgap, m) {
         py::arg("default_2b") = utils::StandardGap2bParams{},
         py::arg("default_eam") = utils::StandardGapEamParams{},
         py::arg("default_3b") = utils::StandardGap3bParams{},
+        py::arg("default_soap") = std::nullopt,
         py::arg("species_2b") = py::none(),
         py::arg("species_eam") = py::none(),
         py::arg("species_3b") = py::none(),
+        py::arg("species_soap") = py::none(),
         py::arg("cutoff2") = std::nullopt,
         py::arg("cutoff2_width") = std::nullopt,
         py::arg("n_sparse2") = std::nullopt,
@@ -1007,6 +1325,7 @@ PYBIND11_MODULE(_jgap, m) {
         .def_readwrite("default_2b", &utils::StandardGapParams::default_2b)
         .def_readwrite("default_eam", &utils::StandardGapParams::default_eam)
         .def_readwrite("default_3b", &utils::StandardGapParams::default_3b)
+        .def_readwrite("default_soap", &utils::StandardGapParams::default_soap)
         .def_property(
             "species_2b",
             [](const utils::StandardGapParams& p) { return p.species_2b; },
@@ -1019,6 +1338,10 @@ PYBIND11_MODULE(_jgap, m) {
             "species_3b",
             [](const utils::StandardGapParams& p) { return p.species_3b; },
             [](utils::StandardGapParams& p, const py::object& obj) { p.species_3b = parse3bParamsList(obj); })
+        .def_property(
+            "species_soap",
+            [](const utils::StandardGapParams& p) { return p.species_soap; },
+            [](utils::StandardGapParams& p, const py::object& obj) { p.species_soap = parseSoapParamsList(obj); })
         .def("add_species_2b", [](utils::StandardGapParams& p, const utils::StandardGap2bParams& item) {
             p.species_2b.push_back(item);
         })
@@ -1027,6 +1350,9 @@ PYBIND11_MODULE(_jgap, m) {
         })
         .def("add_species_3b", [](utils::StandardGapParams& p, const utils::StandardGap3bParams& item) {
             p.species_3b.push_back(item);
+        })
+        .def("add_species_soap", [](utils::StandardGapParams& p, const utils::StandardGapSoapParams& item) {
+            p.species_soap.push_back(item);
         })
         // Backwards compatibility properties forwarding to default_2b / default_eam / default_3b
         .def_property("cutoff2",

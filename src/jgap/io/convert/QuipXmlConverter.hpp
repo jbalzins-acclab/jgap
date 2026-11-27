@@ -6,6 +6,8 @@ namespace pugi {
 }
 
 #include <filesystem>
+#include <optional>
+#include <set>
 #include <string>
 
 #include "jgap/core/potentials/Potential.hpp"
@@ -47,7 +49,8 @@ namespace jgap {
         /// Builds the GAP components from the `gpSparse` block (one per `gpCoordinates`).
         /// @param base_dir directory the referenced `sparseX` filenames are resolved against.
         static GapPotential transformSparseData(const pugi::xml_node& quip_sparse_data,
-                                                const std::filesystem::path& base_dir);
+                                                const std::filesystem::path& base_dir,
+                                                std::optional<long> gap_version = std::nullopt);
 
         /// Builds a 2-body component (TwoBodyTransformation + SquaredExpKernel) from a `distance_2b`
         /// descriptor, reading sparse points from the referenced `sparseX` file (resolved against
@@ -67,6 +70,11 @@ namespace jgap {
         static ValuePtr<GapComponent> transformEam(const QuipDescriptorData& main_data, const pugi::xml_node& eam_nodes,
                                                    const std::set<Species>& species,
                                                    const std::filesystem::path& base_dir);
+
+        /// Builds a SOAP DynamicGapComponent from a `soap` gpCoordinates XML node.
+        static ValuePtr<GapComponent> transformSoap(const pugi::xml_node& soap_node,
+                                                    const std::filesystem::path& base_dir,
+                                                    std::optional<long> gap_version = std::nullopt);
 
         /// Resolves a `sparseX_filename` against `base_dir`: absolute paths and the
         /// empty-`base_dir` case are returned unchanged, otherwise joined onto `base_dir`.

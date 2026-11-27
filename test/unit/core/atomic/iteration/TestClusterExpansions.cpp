@@ -2,6 +2,7 @@
 #include "jgap/core/atomic/Atoms.hpp"
 #include "jgap/core/atomic/iteration/Cluster2Expansion.hpp"
 #include "jgap/core/atomic/iteration/Cluster3Expansion.hpp"
+#include "jgap/core/atomic/iteration/Cluster4Expansion.hpp"
 #include "jgap/core/atomic/neighbours/NeighbourLists.hpp"
 
 using namespace jgap;
@@ -164,3 +165,77 @@ TEST(TestClusterExpansions, ClusterPermutationModeReducedVsPermuteSameSpecies) {
     );
     EXPECT_EQ(reduced_diff_species.getPermutationReductionFactor(), 2.0);
 }
+
+TEST(TestClusterExpansions, PBC1AtomCellCluster4) {
+    Atoms atoms(
+        { { 0.0, 0.0, 0.0 } },
+        { Species("Fe") },
+        Lattice({ 2.0, 0.0, 0.0 }, { 0.0, 2.0, 0.0 }, { 0.0, 0.0, 2.0 }),
+        { true, true, true }
+    );
+
+    auto nl = NeighbourLists(atoms, 2.5);
+    // 6 periodic neighbors (at +/- 2 in x, y, z)
+    // Distinct triples: 6*5*4 / 6 = 20
+    Cluster4Expansion ac4e_no_perm(Species4AtomicSorted("Fe|Fe,Fe,Fe"), ClusterPermutationMode::NoNodePermutation);
+    EXPECT_EQ(ac4e_no_perm.getPermutationReductionFactor(), 6.0);
+    EXPECT_EQ(ac4e_no_perm.expand(0, nl).size(), 20);
+
+    Cluster4Expansion ac4e(Species4AtomicSorted("Fe|Fe,Fe,Fe"), ClusterPermutationMode::PermuteSameSpeciesNodes);
+    EXPECT_EQ(ac4e.getPermutationReductionFactor(), 1.0);
+    EXPECT_EQ(ac4e.expand(0, nl).size(), 120);
+}
+
+TEST(TestClusterExpansions, Cluster4Expansion_SpeciesCombinations) {
+    // 4 atoms arranged such that atom 0 sees atoms 1, 2, 3 as neighbors
+    Atoms atoms(
+        { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
+        { Species("Fe"), Species("Fe"), Species("Ni"), Species("Cu") }
+    );
+    auto nl = NeighbourLists(atoms, 1.5);
+
+    // Fe|Fe,Ni,Cu: 1 Fe neighbor, 1 Ni neighbor, 1 Cu neighbor
+    Cluster4Expansion fe_fe_ni_cu(Species4AtomicSorted("Fe|Fe,Ni,Cu"));
+    EXPECT_EQ(fe_fe_ni_cu.getPermutationReductionFactor(), 6.0);
+    auto clusters_diff = fe_fe_ni_cu.expand(0, nl);
+    EXPECT_EQ(clusters_diff.size(), 1);
+    EXPECT_EQ(clusters_diff[0].idx0, 0);
+    EXPECT_EQ(clusters_diff[0].idx1, 1);
+    EXPECT_EQ(clusters_diff[0].idx2, 2);
+    EXPECT_EQ(clusters_diff[0].idx3, 3);
+
+    // Two same species nodes: Fe|Fe,Fe,Ni
+    Atoms atoms2(
+        { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
+        { Species("Fe"), Species("Fe"), Species("Fe"), Species("Ni") }
+    );
+    auto nl2 = NeighbourLists(atoms2, 1.5);
+
+    Cluster4Expansion fe_fe_fe_ni_no_perm(Species4AtomicSorted("Fe|Fe,Fe,Ni"), ClusterPermutationMode::NoNodePermutation);
+    EXPECT_EQ(fe_fe_fe_ni_no_perm.getPermutationReductionFactor(), 6.0);
+    EXPECT_EQ(fe_fe_fe_ni_no_perm.expand(0, nl2).size(), 1);
+
+    Cluster4Expansion fe_fe_fe_ni_perm(Species4AtomicSorted("Fe|Fe,Fe,Ni"), ClusterPermutationMode::PermuteSameSpeciesNodes);
+    EXPECT_EQ(fe_fe_fe_ni_perm.getPermutationReductionFactor(), 3.0);
+    auto clusters_perm = fe_fe_fe_ni_perm.expand(0, nl2);
+    EXPECT_EQ(clusters_perm.size(), 2);
+    EXPECT_EQ(clusters_perm[0].idx1, clusters_perm[1].idx2);
+    EXPECT_EQ(clusters_perm[0].idx2, clusters_perm[1].idx1);
+    EXPECT_EQ(clusters_perm[0].idx3, clusters_perm[1].idx3);
+
+    // Three same species nodes: Fe|Fe,Fe,Fe
+    Atoms atoms3(
+        { { 0, 0, 0 }, { 1, 0, 0 }, { 0, 1, 0 }, { 0, 0, 1 } },
+        { Species("Fe"), Species("Fe"), Species("Fe"), Species("Fe") }
+    );
+    auto nl3 = NeighbourLists(atoms3, 1.5);
+
+    Cluster4Expansion fe_all_same_no_perm(Species4AtomicSorted("Fe|Fe,Fe,Fe"), ClusterPermutationMode::NoNodePermutation);
+    EXPECT_EQ(fe_all_same_no_perm.getPermutationReductionFactor(), 6.0);
+    EXPECT_EQ(fe_all_same_no_perm.expand(0, nl3).size(), 1);
+
+    Cluster4Expansion fe_all_same_perm(Species4AtomicSorted("Fe|Fe,Fe,Fe"), ClusterPermutationMode::PermuteSameSpeciesNodes);
+    EXPECT_EQ(fe_all_same_perm.getPermutationReductionFactor(), 1.0);
+    EXPECT_EQ(fe_all_same_perm.expand(0, nl3).size(), 6);
+}
+

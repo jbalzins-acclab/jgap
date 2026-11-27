@@ -2,7 +2,7 @@
 
 option(JGAP_BUILD_TESTS "Build jgap unit test suite" OFF)
 
-if (CMAKE_BUILD_TYPE STREQUAL "Debug" OR JGAP_BUILD_TESTS OR BUILD_TESTING)
+if ((PROJECT_IS_TOP_LEVEL AND CMAKE_BUILD_TYPE STREQUAL "Debug") OR JGAP_BUILD_TESTS OR (PROJECT_IS_TOP_LEVEL AND BUILD_TESTING))
     include(FetchContent)
     FetchContent_Declare(
         googletest

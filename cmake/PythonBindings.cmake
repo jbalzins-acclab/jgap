@@ -1,6 +1,6 @@
 ## PYTHON / PYBIND11 MODULE (_jgap & jgap package)
 
-option(JGAP_BUILD_PYTHON "Build Python bindings (_jgap module and jgap package)" ON)
+option(JGAP_BUILD_PYTHON "Build Python bindings (_jgap module and jgap package)" ${PROJECT_IS_TOP_LEVEL})
 if (NOT JGAP_BUILD_PYTHON)
     message(STATUS "Python bindings disabled (JGAP_BUILD_PYTHON=OFF): skipping Python module build")
     return()
@@ -61,7 +61,7 @@ if (Python3_FOUND)
             endif ()
             target_include_directories(_jgap PRIVATE
                 "${PROJECT_SOURCE_DIR}/src"
-                "${CMAKE_BINARY_DIR}/generated"
+                "${PROJECT_BINARY_DIR}/generated"
                 ${HDF5_INCLUDE_DIRS}
             )
             target_compile_definitions(_jgap PRIVATE EIGEN_FAST_MATH EIGEN_NO_DEBUG "JGAP_VERSION=\"${PROJECT_VERSION}\"")
@@ -93,7 +93,9 @@ if (Python3_FOUND)
             install(DIRECTORY "${PROJECT_SOURCE_DIR}/python/jgap" DESTINATION "."
                     FILES_MATCHING PATTERN "*.py")
         else ()
-            pybind11_add_module(_jgap "${PROJECT_SOURCE_DIR}/src/pybind/PyJGAP.cpp")
+            # Link dynamically against jgap_lib: match jgap_lib's default visibility and disable LTO
+            # so header-only template RTTI/typeinfo matches across DSO boundaries on macOS/Linux.
+            pybind11_add_module(_jgap NO_EXTRAS "${PROJECT_SOURCE_DIR}/src/pybind/PyJGAP.cpp")
             target_link_libraries(_jgap PRIVATE jgap_lib)
             target_compile_definitions(_jgap PRIVATE "JGAP_VERSION=\"${PROJECT_VERSION}\"")
             if (LAPACKE_FOUND)
@@ -102,7 +104,7 @@ if (Python3_FOUND)
             endif ()
 
             # Legacy jgap_ase module for backward compatibility
-            pybind11_add_module(jgap_ase "${PROJECT_SOURCE_DIR}/src/pybind/PyJGAP.cpp")
+            pybind11_add_module(jgap_ase NO_EXTRAS "${PROJECT_SOURCE_DIR}/src/pybind/PyJGAP.cpp")
             target_link_libraries(jgap_ase PRIVATE jgap_lib)
             target_compile_definitions(jgap_ase PRIVATE "JGAP_VERSION=\"${PROJECT_VERSION}\"")
             if (LAPACKE_FOUND)
@@ -140,6 +142,8 @@ if (Python3_FOUND)
             set_target_properties(_jgap PROPERTIES
                 OUTPUT_NAME _jgap
                 LIBRARY_OUTPUT_DIRECTORY "${PROJECT_SOURCE_DIR}/python/jgap"
+                CXX_VISIBILITY_PRESET default
+                VISIBILITY_INLINES_HIDDEN OFF
                 BUILD_WITH_INSTALL_RPATH FALSE
                 BUILD_RPATH "${CMAKE_BINARY_DIR}"
                 INSTALL_RPATH "${_PY_INSTALL_RPATH}"
@@ -147,6 +151,8 @@ if (Python3_FOUND)
 
             set_target_properties(jgap_ase PROPERTIES
                 OUTPUT_NAME jgap_ase
+                CXX_VISIBILITY_PRESET default
+                VISIBILITY_INLINES_HIDDEN OFF
                 BUILD_WITH_INSTALL_RPATH FALSE
                 BUILD_RPATH "${CMAKE_BINARY_DIR}"
                 INSTALL_RPATH "${_PY_INSTALL_RPATH}"

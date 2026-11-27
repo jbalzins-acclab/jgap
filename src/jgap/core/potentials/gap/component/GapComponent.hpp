@@ -35,7 +35,7 @@ namespace jgap {
         double getCutoff() const { return getCutoffs().maxOverall(); }
 
         AtomicQuantity energy(const Atoms& atoms) const;
-        AtomicQuantity energy(const NeighbourLists& neighbour_list) const;
+        virtual AtomicQuantity energy(const NeighbourLists& neighbour_list) const;
 
         virtual void tabulate(TabulationData& tables) const = 0;
 

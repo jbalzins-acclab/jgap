@@ -28,10 +28,24 @@ try:
         EamPairFunctionType,
         EamMode,
         ThreeBodyTransformationType,
+        SoapRadialBasis,
+        SoapSparsifierType,
+        SoapParams,
+        DynamicDescriptorGenerator,
+        SoapDescriptor,
+        DynamicKernel,
+        DotProductKernel,
+        DynamicSparsifier,
+        CurSparsifier,
+        FpsSparsifier,
+        RandomSparsifier,
+        DynamicGapComponent,
+        GapPotential,
         MainXYZPropertyNames,
         StandardGap2bParams,
         StandardGapEamParams,
         StandardGap3bParams,
+        StandardGapSoapParams,
         StandardGapParams,
         standard_gap_fit,
         StandardTabulationParams,
@@ -46,7 +60,7 @@ try:
         set_num_threads,
     )
     from . import _jgap
-    __version__ = getattr(_jgap, "__version__", "7.2.12")
+    __version__ = getattr(_jgap, "__version__", "7.3.0")
 except ImportError as err:
     try:
         from _jgap import (
@@ -69,10 +83,24 @@ except ImportError as err:
             EamPairFunctionType,
             EamMode,
             ThreeBodyTransformationType,
+            SoapRadialBasis,
+            SoapSparsifierType,
+            SoapParams,
+            DynamicDescriptorGenerator,
+            SoapDescriptor,
+            DynamicKernel,
+            DotProductKernel,
+            DynamicSparsifier,
+            CurSparsifier,
+            FpsSparsifier,
+            RandomSparsifier,
+            DynamicGapComponent,
+            GapPotential,
             MainXYZPropertyNames,
             StandardGap2bParams,
             StandardGapEamParams,
             StandardGap3bParams,
+            StandardGapSoapParams,
             StandardGapParams,
             standard_gap_fit,
             StandardTabulationParams,
@@ -87,7 +115,7 @@ except ImportError as err:
             set_num_threads,
         )
         import _jgap
-        __version__ = getattr(_jgap, "__version__", "7.2.12")
+        __version__ = getattr(_jgap, "__version__", "7.3.0")
     except ImportError:
         raise ImportError(
             "Failed to load the compiled _jgap C++ extension. "
@@ -201,10 +229,24 @@ __all__ = [
     "EamPairFunctionType",
     "EamMode",
     "ThreeBodyTransformationType",
+    "SoapRadialBasis",
+    "SoapSparsifierType",
+    "SoapParams",
+    "DynamicDescriptorGenerator",
+    "SoapDescriptor",
+    "DynamicKernel",
+    "DotProductKernel",
+    "DynamicSparsifier",
+    "CurSparsifier",
+    "FpsSparsifier",
+    "RandomSparsifier",
+    "DynamicGapComponent",
+    "GapPotential",
     "MainXYZPropertyNames",
     "StandardGap2bParams",
     "StandardGapEamParams",
     "StandardGap3bParams",
+    "StandardGapSoapParams",
     "StandardGapParams",
     "standard_gap_fit",
     "StandardTabulationParams",

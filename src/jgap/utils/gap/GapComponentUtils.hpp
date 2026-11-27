@@ -10,9 +10,12 @@
 #include "jgap/core/ValuePtr.hpp"
 #include "jgap/core/atomic/Atoms.hpp"
 #include "jgap/core/atomic/neighbours/NeighbourLists.hpp"
+#include "jgap/core/potentials/gap/component/DynamicGapComponent.hpp"
 #include "jgap/core/potentials/gap/component/ManyBodyGapComponent.hpp"
 #include "jgap/core/potentials/gap/component/ThreeBodyGapComponent.hpp"
 #include "jgap/core/potentials/gap/component/TwoBodyGapComponent.hpp"
+#include "jgap/core/sparsification/DynamicSparsifier.hpp"
+#include "jgap/impl/transform/manybody/SoapDescriptor.hpp"
 #include "jgap/impl/transform/manybody/TwoBodySum.hpp"
 #include "jgap/core/transform/nbody/2b/eam/EamPairFunction.hpp"
 #include "jgap/impl/transform/manybody/ThreeBodySum.hpp"
@@ -235,6 +238,47 @@ namespace jgap::utils {
             components.push_back(std::move(*comp));
         }
 
+        return components;
+    }
+
+    inline std::vector<DynamicGapComponent> createSoapComponents(
+        const std::vector<Atoms>& training_data,
+        SoapParams base_params,
+        const ValuePtr<DynamicKernel>& kernel,
+        const DynamicSparsifier& sparsifier,
+        const std::vector<double>& optional_coeffs = {}
+    ) {
+        std::set<Species> all_species;
+        for (const auto& atoms : training_data) {
+            for (const auto& species : atoms.getSpecies()) {
+                all_species.insert(species);
+            }
+        }
+
+        if (base_params.neighbour_species.empty()) {
+            base_params.neighbour_species.assign(all_species.begin(), all_species.end());
+        }
+
+        std::vector<Species> central_list = base_params.central_species;
+        if (central_list.empty()) {
+            central_list.assign(all_species.begin(), all_species.end());
+        }
+
+        std::vector<std::optional<DynamicGapComponent>> components_opt(central_list.size());
+        unseqForIndex(0, central_list.size(), [&](size_t i) {
+            SoapParams per_species = base_params;
+            per_species.central_species = {central_list[i]};
+            ValuePtr<DynamicDescriptorGenerator> desc_ptr(SoapDescriptor(std::move(per_species)));
+            components_opt[i].emplace(desc_ptr, kernel, sparsifier, training_data, optional_coeffs);
+        });
+
+        std::vector<DynamicGapComponent> components;
+        components.reserve(central_list.size());
+        for (auto& comp : components_opt) {
+            if (comp.has_value() && comp->nSparsePoints() > 0) {
+                components.push_back(std::move(*comp));
+            }
+        }
         return components;
     }
 

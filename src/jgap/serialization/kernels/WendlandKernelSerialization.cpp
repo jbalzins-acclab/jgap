@@ -49,6 +49,11 @@ namespace jgap {
     template class WendlandKernelSerialization<3, 1>;
     template class WendlandKernelSerialization<4, 0>;
     template class WendlandKernelSerialization<4, 1>;
+    template class WendlandKernelSerialization<5, 0>;
+    template class WendlandKernelSerialization<5, 1>;
+    template class WendlandKernelSerialization<6, 0>;
+    template class WendlandKernelSerialization<6, 1>;
+    template class WendlandKernelSerialization<7, 0>;
 
     using WendlandSer_1_0 = WendlandKernelSerialization<1, 0>;
     using WendlandSer_1_1 = WendlandKernelSerialization<1, 1>;
@@ -58,6 +63,11 @@ namespace jgap {
     using WendlandSer_3_1 = WendlandKernelSerialization<3, 1>;
     using WendlandSer_4_0 = WendlandKernelSerialization<4, 0>;
     using WendlandSer_4_1 = WendlandKernelSerialization<4, 1>;
+    using WendlandSer_5_0 = WendlandKernelSerialization<5, 0>;
+    using WendlandSer_5_1 = WendlandKernelSerialization<5, 1>;
+    using WendlandSer_6_0 = WendlandKernelSerialization<6, 0>;
+    using WendlandSer_6_1 = WendlandKernelSerialization<6, 1>;
+    using WendlandSer_7_0 = WendlandKernelSerialization<7, 0>;
 
     REGISTER_SERIALIZATION(WendlandSer_1_0, Kernel<1>);
     REGISTER_SERIALIZATION(WendlandSer_1_1, Kernel<2>);
@@ -67,4 +77,9 @@ namespace jgap {
     REGISTER_SERIALIZATION(WendlandSer_3_1, Kernel<4>);
     REGISTER_SERIALIZATION(WendlandSer_4_0, Kernel<4>);
     REGISTER_SERIALIZATION(WendlandSer_4_1, Kernel<5>);
+    REGISTER_SERIALIZATION(WendlandSer_5_0, Kernel<5>);
+    REGISTER_SERIALIZATION(WendlandSer_5_1, Kernel<6>);
+    REGISTER_SERIALIZATION(WendlandSer_6_0, Kernel<6>);
+    REGISTER_SERIALIZATION(WendlandSer_6_1, Kernel<7>);
+    REGISTER_SERIALIZATION(WendlandSer_7_0, Kernel<7>);
 }

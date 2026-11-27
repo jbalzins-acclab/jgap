@@ -13,12 +13,12 @@
 #include <string>
 #include <unistd.h>
 
+#include "../core/io/log/CurrentLogger.hpp"
 #include "../core/io/xyz/XYZData.hpp"
 #include "jgap/core/atomic/Atoms.hpp"
-#include "../core/io/log/CurrentLogger.hpp"
 
 namespace jgap::utils {
-    bool getLine(std::istream &file, std::string &line) {
+    bool getLine(std::istream& file, std::string& line) {
         if (!getline(file, line)) return false;
         if (!line.empty() && line.back() == '\r') {
             line.pop_back(); // remove Windows carriage return
@@ -26,7 +26,7 @@ namespace jgap::utils {
         return true;
     }
 
-    std::map<std::string, std::string> parseHeaderLine(const std::string &line) {
+    std::map<std::string, std::string> parseHeaderLine(const std::string& line) {
         std::map<std::string, std::string> header;
 
         try {
@@ -56,13 +56,28 @@ namespace jgap::utils {
                 if (!isspace(line[pos])) {
                     pos++;
 
-                    if (line[pos] == '"') {
+                    if (pos < line.size() && line[pos] == '"') {
                         pos++;
                         while (pos < line.size() && line[pos] != '"') {
                             value += line[pos];
                             pos++;
                         }
+                        if (pos < line.size()) pos++;
+                    } else if (pos < line.size() && line[pos] == '{') {
                         pos++;
+                        int depth = 1;
+                        while (pos < line.size() && depth > 0) {
+                            if (line[pos] == '{') {
+                                depth++;
+                                value += line[pos];
+                            } else if (line[pos] == '}') {
+                                depth--;
+                                if (depth > 0) value += line[pos];
+                            } else {
+                                value += line[pos];
+                            }
+                            pos++;
+                        }
                     } else {
                         while (pos < line.size() && !isspace(line[pos])) {
                             value += line[pos];
@@ -73,7 +88,7 @@ namespace jgap::utils {
 
                 header[property] = value;
             }
-        } catch (std::exception &e) {
+        } catch (std::exception& e) {
             JGAP_LOG_AND_THROW("Formatting error {} in : {}", e.what(), line);
         } catch (...) {
             JGAP_LOG_AND_THROW("Formatting error in: {}", line);
@@ -137,7 +152,7 @@ namespace jgap::utils {
         return result;
     }
 
-    double rms(const std::vector<double> &x) {
+    double rms(const std::vector<double>& x) {
         if (x.empty()) return 0.0;
         double res = 0.0;
         for (double i: x) {
@@ -147,7 +162,7 @@ namespace jgap::utils {
         return res;
     }
 
-    double deviation(const std::vector<double> &x) {
+    double deviation(const std::vector<double>& x) {
         if (x.empty()) return 0.0;
         double mean = 0.0;
         for (double i: x) {
@@ -162,7 +177,7 @@ namespace jgap::utils {
         return sqrt(variance);
     }
 
-    std::vector<std::string> split(const std::string &s, char delimiter) {
+    std::vector<std::string> split(const std::string& s, char delimiter) {
         std::vector<std::string> result;
         std::stringstream ss(s);
         std::string token;
@@ -174,7 +189,7 @@ namespace jgap::utils {
         return result;
     }
 
-    std::string join(const std::vector<std::string> &strs, char delimiter) {
+    std::string join(const std::vector<std::string>& strs, char delimiter) {
         if (strs.empty()) return "";
         std::string res = strs[0];
         for (size_t i = 1; i < strs.size(); i++) {
@@ -183,7 +198,7 @@ namespace jgap::utils {
         return res;
     }
 
-    std::string withoutExtension(const std::string &s) {
+    std::string withoutExtension(const std::string& s) {
         if (s.find('.') == std::string::npos) {
             return s;
         }
@@ -192,7 +207,7 @@ namespace jgap::utils {
         return join(std::vector(after_split.begin(), after_split.end() - 1), '.');
     }
 
-    std::string vectorToString(const std::vector<double> &vec) {
+    std::string vectorToString(const std::vector<double>& vec) {
         std::stringstream ss;
         for (int i = 0; i < vec.size(); ++i) {
             ss << vec[i];
@@ -203,7 +218,7 @@ namespace jgap::utils {
         return ss.str();
     }
 
-    std::string vectorToString(const std::vector<size_t> &vec) {
+    std::string vectorToString(const std::vector<size_t>& vec) {
         std::stringstream ss;
         for (int i = 0; i < vec.size(); ++i) {
             ss << vec[i];
@@ -214,7 +229,7 @@ namespace jgap::utils {
         return ss.str();
     }
 
-    std::string vectorToString(const std::vector<std::string> &vec) {
+    std::string vectorToString(const std::vector<std::string>& vec) {
         std::stringstream ss;
         for (int i = 0; i < vec.size(); ++i) {
             ss << vec[i];

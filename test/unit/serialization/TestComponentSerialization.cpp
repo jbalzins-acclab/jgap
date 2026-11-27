@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "jgap/core/atomic/species/composition/Species3AtomicSorted.hpp"
+#include "jgap/core/atomic/species/composition/Species4AtomicSorted.hpp"
 #include "jgap/impl/cutoff/CosCutoff.hpp"
 #include "jgap/impl/kernels/CauchyKernel.hpp"
 #include "jgap/impl/kernels/SquaredExpKernel.hpp"
@@ -8,10 +9,12 @@
 #include "jgap/core/potentials/gap/component/ManyBodyGapComponent.hpp"
 #include "jgap/core/potentials/gap/component/ThreeBodyGapComponent.hpp"
 #include "jgap/core/potentials/gap/component/TwoBodyGapComponent.hpp"
+#include "jgap/core/potentials/gap/component/FourBodyGapComponent.hpp"
 #include "jgap/impl/transform/manybody/TwoBodySum.hpp"
 #include "jgap/impl/transform/nbody/2b/PairDistanceTransformation.hpp"
 #include "jgap/impl/transform/nbody/2b/eam/PolycutoffPairFunction.hpp"
 #include "jgap/impl/transform/nbody/3b/Angle3bTransformation.hpp"
+#include "jgap/impl/transform/nbody/4b/Distances4bTransformation.hpp"
 #include "jgap/serialization/SerializationRegistry.hpp"
 
 #include <algorithm>
@@ -153,6 +156,38 @@ TEST(TestComponentSerialization, NBodyTwoBodyCauchy) {
     EXPECT_NEAR(restored->getKernel().getEnergyScale(), 8.0, 1e-9);
     EXPECT_NEAR(restored->getKernel().getLengthScales()[0], 2.0, 1e-9);
     expectCoeffsEq(restored->getCoefficients(), coefficients);
+}
+
+TEST(TestComponentSerialization, NBodyFourBody) {
+    std::vector<Descriptor<7>> sparse_points = {
+        Descriptor<7>{{2.0, 2.0, 2.0, 2.0, 2.0, 2.0, 0.5}},
+        Descriptor<7>{{2.5, 2.5, 2.5, 2.5, 2.5, 2.5, 0.3}}
+    };
+    std::vector<double> coefficients = {0.6, -0.2};
+
+    auto transform_ptr = ValuePtr<FourBodyTransformation<7>>(Distances4bTransformation(CosCutoff(3.2, 0.5)));
+    FourBodyGapComponent<7, SquaredExpKernel<6, 1>> component(
+        Species4AtomicSorted("Ni|Ni,Ni,Ni"), transform_ptr,
+        SquaredExpKernel<6, 1>(1.0, {1.0, 1.0, 1.0, 1.0, 1.0, 1.0}),
+        sparse_points, coefficients
+    );
+
+    auto rt = roundTrip(component, tmpFile("four_body.h5"));
+    auto restored = rt.as<FourBodyGapComponent<7, SquaredExpKernel<6, 1>>>();
+    ASSERT_NE(restored, nullptr);
+
+    EXPECT_DOUBLE_EQ(restored->getKernel().getEnergyScale(), 1.0);
+    for (size_t d = 0; d < 6; ++d) {
+        EXPECT_DOUBLE_EQ(restored->getKernel().getLengthScales()[d], 1.0);
+    }
+    expectCoeffsEq(restored->getCoefficients(), coefficients);
+
+    ASSERT_EQ(restored->getSparsePoints().size(), sparse_points.size());
+    for (size_t i = 0; i < sparse_points.size(); ++i) {
+        for (size_t d = 0; d < 7; ++d) {
+            EXPECT_DOUBLE_EQ(restored->getSparsePoints()[i][d], sparse_points[i][d]);
+        }
+    }
 }
 
 TEST(TestComponentSerialization, DeserializationOrderInvariance) {

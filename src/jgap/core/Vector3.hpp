@@ -12,8 +12,12 @@ namespace jgap {
         constexpr Vector3() : x(0.0), y(0.0), z(0.0) {}
         constexpr Vector3(double x, double y, double z) : x(x), y(y), z(z) {}
         constexpr Vector3(const Vector3& other) = default;
+        constexpr Vector3& operator=(const Vector3& other) = default;
 
         double x, y, z;
+
+        constexpr double& operator[](size_t i) { return i == 0 ? x : (i == 1 ? y : z); }
+        constexpr double operator[](size_t i) const { return i == 0 ? x : (i == 1 ? y : z); }
 
         constexpr Vector3 operator+(const Vector3& other) const {
             return Vector3{x + other.x, y + other.y, z + other.z};

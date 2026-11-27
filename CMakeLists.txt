@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(jgap VERSION 7.2.12 LANGUAGES C CXX)
+project(jgap VERSION 7.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,7 @@ set(CMAKE_C_STANDARD_REQUIRED OFF)
 
 set(PACKAGE_VERSION ${PROJECT_VERSION})
 
-list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
+list(PREPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 
 # 1. External & Fetched Dependencies
 include(Dependencies)
@@ -37,11 +37,11 @@ include(CMakePackageConfigHelpers)
 include_directories(${PROJECT_SOURCE_DIR}/src)
 
 configure_file(
-        ${CMAKE_SOURCE_DIR}/src/Version.hpp.in
-        ${CMAKE_BINARY_DIR}/generated/Version.hpp
+        ${PROJECT_SOURCE_DIR}/src/Version.hpp.in
+        ${PROJECT_BINARY_DIR}/generated/Version.hpp
         @ONLY
 )
-include_directories(${CMAKE_BINARY_DIR}/generated)
+include_directories(${PROJECT_BINARY_DIR}/generated)
 
 # 3. Source Collection & Target Definitions
 file(GLOB_RECURSE ALL_SRC_CPP "${PROJECT_SOURCE_DIR}/src/*.cpp")
@@ -101,9 +101,9 @@ if (NOT SKBUILD)
     endif ()
 
     # Public include dirs so consumers of the target get jgap's headers for free.
-    target_include_directories(jgap_lib PUBLIC
+    target_include_directories(jgap_lib SYSTEM PUBLIC
             "$<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/src>"
-            "$<BUILD_INTERFACE:${CMAKE_BINARY_DIR}/generated>"
+            "$<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/generated>"
             "$<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>"
     )
 
@@ -116,34 +116,38 @@ if (NOT SKBUILD)
         target_compile_definitions(jgap_lib PUBLIC EIGEN_USE_LAPACKE "lapack_complex_float=std::complex<float>" "lapack_complex_double=std::complex<double>")
     endif ()
 
-    # Standalone CLI tools (skipped when building Python wheels)
-    add_executable(jgap
-            ${PROJECT_SOURCE_DIR}/src/app/MainApp.cpp
-    )
-    target_link_libraries(jgap PRIVATE jgap_lib)
+    if (PROJECT_IS_TOP_LEVEL)
+        # Standalone CLI tools (skipped when building Python wheels or as a subproject)
+        add_executable(jgap
+                ${PROJECT_SOURCE_DIR}/src/app/MainApp.cpp
+        )
+        target_link_libraries(jgap PRIVATE jgap_lib)
 
-    # QUIP XML -> .h5 converter app
-    add_executable(jgap_convert ${PROJECT_SOURCE_DIR}/src/app/ConvertApp.cpp)
-    target_link_libraries(jgap_convert PRIVATE jgap_lib pugixml::pugixml)
+        # QUIP XML -> .h5 converter app
+        add_executable(jgap_convert ${PROJECT_SOURCE_DIR}/src/app/ConvertApp.cpp)
+        target_link_libraries(jgap_convert PRIVATE jgap_lib pugixml::pugixml)
 
-    add_custom_command(TARGET jgap_lib POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_CURRENT_SOURCE_DIR}/resources
-            ${CMAKE_CURRENT_BINARY_DIR}/resources
-    )
+        add_custom_command(TARGET jgap_lib POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${CMAKE_CURRENT_SOURCE_DIR}/resources
+                ${CMAKE_CURRENT_BINARY_DIR}/resources
+        )
 
-    add_custom_command(TARGET jgap_lib POST_BUILD
-            COMMAND ${CMAKE_COMMAND} -E copy_directory
-            ${CMAKE_CURRENT_SOURCE_DIR}/test/resources
-            ${CMAKE_CURRENT_BINARY_DIR}/test/resources
-    )
+        add_custom_command(TARGET jgap_lib POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_directory
+                ${CMAKE_CURRENT_SOURCE_DIR}/test/resources
+                ${CMAKE_CURRENT_BINARY_DIR}/test/resources
+        )
+    endif ()
 endif ()
 
 # 4. Python Bindings
 include(PythonBindings)
 
 # 5. Installation Rules
-include(Installation)
+if (PROJECT_IS_TOP_LEVEL)
+    include(Installation)
+endif ()
 
 # 6. Unit Tests (Debug Mode)
 include(Testing)

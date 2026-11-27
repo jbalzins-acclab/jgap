@@ -48,6 +48,11 @@ namespace jgap {
     template class SquaredExpKernelSerialization<3, 1>;
     template class SquaredExpKernelSerialization<4, 0>;
     template class SquaredExpKernelSerialization<4, 1>;
+    template class SquaredExpKernelSerialization<5, 0>;
+    template class SquaredExpKernelSerialization<5, 1>;
+    template class SquaredExpKernelSerialization<6, 0>;
+    template class SquaredExpKernelSerialization<6, 1>;
+    template class SquaredExpKernelSerialization<7, 0>;
 
     using SqExpSer_1_0 = SquaredExpKernelSerialization<1, 0>;
     using SqExpSer_1_1 = SquaredExpKernelSerialization<1, 1>;
@@ -57,6 +62,11 @@ namespace jgap {
     using SqExpSer_3_1 = SquaredExpKernelSerialization<3, 1>;
     using SqExpSer_4_0 = SquaredExpKernelSerialization<4, 0>;
     using SqExpSer_4_1 = SquaredExpKernelSerialization<4, 1>;
+    using SqExpSer_5_0 = SquaredExpKernelSerialization<5, 0>;
+    using SqExpSer_5_1 = SquaredExpKernelSerialization<5, 1>;
+    using SqExpSer_6_0 = SquaredExpKernelSerialization<6, 0>;
+    using SqExpSer_6_1 = SquaredExpKernelSerialization<6, 1>;
+    using SqExpSer_7_0 = SquaredExpKernelSerialization<7, 0>;
 
     REGISTER_SERIALIZATION(SqExpSer_1_0, Kernel<1>);
     REGISTER_SERIALIZATION(SqExpSer_1_1, Kernel<2>);
@@ -66,4 +76,9 @@ namespace jgap {
     REGISTER_SERIALIZATION(SqExpSer_3_1, Kernel<4>);
     REGISTER_SERIALIZATION(SqExpSer_4_0, Kernel<4>);
     REGISTER_SERIALIZATION(SqExpSer_4_1, Kernel<5>);
+    REGISTER_SERIALIZATION(SqExpSer_5_0, Kernel<5>);
+    REGISTER_SERIALIZATION(SqExpSer_5_1, Kernel<6>);
+    REGISTER_SERIALIZATION(SqExpSer_6_0, Kernel<6>);
+    REGISTER_SERIALIZATION(SqExpSer_6_1, Kernel<7>);
+    REGISTER_SERIALIZATION(SqExpSer_7_0, Kernel<7>);
 }

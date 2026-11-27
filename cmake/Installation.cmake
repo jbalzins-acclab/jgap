@@ -25,7 +25,7 @@ install(TARGETS jgap_lib EXPORT jgapTargets
 install(DIRECTORY ${PROJECT_SOURCE_DIR}/src/jgap DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
         FILES_MATCHING PATTERN "*.hpp" PATTERN "*.h"
 )
-install(FILES ${CMAKE_BINARY_DIR}/generated/Version.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/jgap)
+install(FILES ${PROJECT_BINARY_DIR}/generated/Version.hpp DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/jgap)
 
 install(EXPORT jgapTargets
         NAMESPACE jgap::

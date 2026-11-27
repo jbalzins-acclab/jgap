@@ -367,6 +367,134 @@ class TestJGAP(unittest.TestCase):
             self.assertIsInstance(res.energy, float)
             self.assertEqual(res.forces.shape, (len(frames[0]), 3))
 
+    def test_soap_descriptor_and_manual_gap_potential(self):
+        lat = jgap.Lattice(
+            jgap.Vector3(4.5, 0.0, 0.0),
+            jgap.Vector3(0.0, 4.5, 0.0),
+            jgap.Vector3(0.0, 0.0, 4.5),
+        )
+        atoms = jgap.Atoms(
+            positions=[jgap.Vector3(0.0, 0.0, 0.0), jgap.Vector3(2.2, 2.2, 2.2)],
+            species=[jgap.Species("Fe"), jgap.Species("Ni")],
+            lattice=lat,
+            pbc=[True, True, True],
+        )
+
+        sp = jgap.SoapParams(
+            cutoff=4.0,
+            cutoff_transition_width=0.5,
+            l_max=2,
+            n_max=3,
+            atom_sigma=0.5,
+            radial_basis=jgap.SoapRadialBasis.GTO,
+            central_species=["Fe"],
+            neighbour_species=["Fe", "Ni"],
+        )
+        desc = jgap.SoapDescriptor(sp)
+        self.assertEqual(desc.dim, 64)
+        vals = desc.compute(atoms)
+        self.assertEqual(vals.shape, (1, 64))
+        self.assertAlmostEqual(float(np.sum(vals[0] ** 2)), 1.0, places=10)
+
+        kernel = jgap.DotProductKernel(energy_scale=1.2, zeta=4.0)
+        cur = jgap.CurSparsifier(seed=42, n_sparse_points=1)
+        comp = jgap.DynamicGapComponent(desc, kernel, cur, [atoms], [0.5])
+        self.assertEqual(comp.n_sparse_points, 1)
+
+        pot = jgap.GapPotential()
+        pot.add_component(comp)
+        self.assertEqual(pot.n_components(), 1)
+        res_before = pot.calculate_energy(atoms)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            h5_path = os.path.join(tmpdir, "manual_soap.h5")
+            pot.save(h5_path)
+            loaded = jgap.load_potential(h5_path)
+            res_after = loaded.calculate_energy(atoms)
+            self.assertAlmostEqual(res_before.energy, res_after.energy, places=10)
+            np.testing.assert_allclose(res_before.forces, res_after.forces, atol=1e-10)
+
+    def test_standard_gap_fit_with_soap_and_ase_calculator(self):
+        xyz_path = os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "../resources/structure-databases/feni-test.xyz")
+        )
+        if not os.path.exists(xyz_path):
+            return
+
+        frames = jgap.read_atoms(xyz_path)[:3]
+        rules = jgap.SimpleRegularizationRules()
+        sigmas = rules.determine_for_all(frames)
+
+        # Default SOAP enabled alongside 2b/eam/3b
+        params = jgap.StandardGapParams(seed=42)
+        params.default_2b.n_sparse = 5
+        params.default_eam.n_sparse = 5
+        params.default_3b.n_sparse = 10
+        params.default_soap = jgap.StandardGapSoapParams(
+            cutoff=3.8,
+            cutoff_width=0.5,
+            n_max=3,
+            l_max=2,
+            atom_sigma=0.5,
+            radial_basis=jgap.SoapRadialBasis.GTO,
+            n_sparse=6,
+            sparsifier_type=jgap.SoapSparsifierType.CUR,
+            energy_scale=0.5,
+            zeta=4.0,
+        )
+        self.assertIsNotNone(params.default_soap)
+
+        # Species-specific override
+        params.add_species_soap(
+            jgap.StandardGapSoapParams(
+                species="Ni",
+                neighbour_species=["Fe", "Ni"],
+                cutoff=3.8,
+                n_max=3,
+                l_max=2,
+                n_sparse=4,
+                sparsifier_type=jgap.SoapSparsifierType.FPS,
+                energy_scale=0.4,
+                zeta=2.0,
+            )
+        )
+        self.assertEqual(len(params.species_soap), 1)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            pot_file = os.path.join(tmpdir, "hybrid_soap.jgap.h5")
+            jgap.standard_gap_fit(pot_file, frames, sigmas, params)
+            self.assertTrue(os.path.exists(pot_file))
+
+            # Evaluate with JGAPCalculator and verify finite-difference forces in ASE
+            from ase.io import read as ase_read
+            ase_atoms = ase_read(xyz_path, index=0)
+            ase_atoms.calc = JGAPCalculator(pot_file)
+            energy = ase_atoms.get_potential_energy()
+            forces = ase_atoms.get_forces()
+            stress = ase_atoms.get_stress()
+
+            self.assertIsInstance(energy, float)
+            self.assertEqual(forces.shape, (len(ase_atoms), 3))
+            self.assertEqual(stress.shape, (6,))
+
+            # Finite-difference check on atom 0
+            eps = 1e-5
+            num_f = np.zeros(3)
+            orig_pos = ase_atoms.get_positions().copy()
+            for axis in range(3):
+                pos_p = orig_pos.copy()
+                pos_p[0, axis] += eps
+                ase_atoms.set_positions(pos_p)
+                ep = ase_atoms.get_potential_energy()
+
+                pos_m = orig_pos.copy()
+                pos_m[0, axis] -= eps
+                ase_atoms.set_positions(pos_m)
+                em = ase_atoms.get_potential_energy()
+                num_f[axis] = -(ep - em) / (2.0 * eps)
+
+            np.testing.assert_allclose(forces[0], num_f, atol=1e-4)
+
 
 if __name__ == "__main__":
     unittest.main()

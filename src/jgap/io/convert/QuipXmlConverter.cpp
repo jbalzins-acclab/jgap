@@ -2,18 +2,25 @@
 
 #include <pugixml.hpp>
 
+#include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <set>
+#include <sstream>
 #include "../../core/io/log/CurrentLogger.hpp"
 #include "jgap/core/atomic/species/Species.hpp"
-#include "jgap/impl/cutoff/CosCutoff.hpp"
-#include "jgap/impl/kernels/SquaredExpKernel.hpp"
 #include "jgap/core/potentials/CompositePotential.hpp"
+#include "jgap/core/potentials/gap/component/DynamicGapComponent.hpp"
 #include "jgap/core/potentials/gap/component/ManyBodyGapComponent.hpp"
 #include "jgap/core/potentials/gap/component/ThreeBodyGapComponent.hpp"
 #include "jgap/core/potentials/gap/component/TwoBodyGapComponent.hpp"
+#include "jgap/impl/cutoff/CosCutoff.hpp"
+#include "jgap/impl/kernels/DotProductKernel.hpp"
+#include "jgap/impl/kernels/DynamicDistanceKernels.hpp"
+#include "jgap/impl/kernels/SquaredExpKernel.hpp"
+#include "jgap/impl/transform/manybody/SoapDescriptor.hpp"
 
 #include "jgap/core/atomic/species/composition/Species2Sorted.hpp"
 #include "jgap/core/atomic/species/composition/Species3AtomicSorted.hpp"
@@ -128,7 +135,12 @@ namespace jgap {
             return isolated_atom_pot;
         }
 
-        auto gap_potential = transformSparseData(quip_gap_params.child("gpSparse"), base_dir);
+        std::optional<long> gap_version;
+        if (auto attr = quip_gap_params.attribute("gap_version")) {
+            gap_version = std::stol(attr.as_string());
+        }
+
+        auto gap_potential = transformSparseData(quip_gap_params.child("gpSparse"), base_dir, gap_version);
 
         gap_potential.optional_external_potential = std::move(isolated_atom_pot);
 
@@ -152,7 +164,9 @@ namespace jgap {
     }
 
     GapPotential QuipXmlConverter::transformSparseData(
-        const pugi::xml_node& quip_sparse_data, const std::filesystem::path& base_dir
+        const pugi::xml_node& quip_sparse_data,
+        const std::filesystem::path& base_dir,
+        std::optional<long> gap_version
     ) {
         GapPotential result;
 
@@ -171,6 +185,16 @@ namespace jgap {
         for (pugi::xml_node sparse_node: quip_sparse_data.children("gpCoordinates")) {
             std::string descriptor_param_string = sparse_node.child("descriptor").first_child().value();
 
+            auto property_map = utils::parseHeaderLine(descriptor_param_string);
+
+            if (property_map.contains("soap")) {
+                result.addComponent(transformSoap(sparse_node, base_dir, gap_version));
+                continue;
+            }
+            if (property_map.contains("soap_turbo") || property_map.contains("soap_express")) {
+                JGAP_LOG_AND_THROW("Unsupported SOAP variant in QUIP XML: {}", descriptor_param_string);
+            }
+
             std::string type;
             if (descriptor_param_string.find("eam_density") != std::string::npos) {
                 type = "eam_density";
@@ -185,8 +209,6 @@ namespace jgap {
             if (descriptor_param_string.find("covariance_type=ard_se") == std::string::npos) {
                 JGAP_LOG_AND_THROW("covariance_type must be ard_se: {}", descriptor_param_string);
             }
-
-            auto property_map = utils::parseHeaderLine(descriptor_param_string);
 
             double delta = std::stod(property_map["delta"]);
             double theta = std::stod(property_map["theta_uniform"]);
@@ -427,5 +449,135 @@ namespace jgap {
         }
 
         JGAP_LOG_AND_THROW("Unknown pair_function: " + main_data.pair_function.value());
+    }
+
+    namespace {
+        std::string toLowerCopy(std::string s) {
+            std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return std::tolower(c); });
+            return s;
+        }
+    }
+
+    ValuePtr<GapComponent> QuipXmlConverter::transformSoap(
+        const pugi::xml_node& soap_node,
+        const std::filesystem::path& base_dir,
+        std::optional<long> gap_version
+    ) {
+        std::string descriptor_param_string = soap_node.child("descriptor").first_child().value();
+        auto param_map = utils::parseHeaderLine(descriptor_param_string);
+
+        SoapParams p = parseQuipSoapParams(descriptor_param_string, gap_version);
+
+        SoapDescriptor soap_desc(std::move(p));
+        const size_t dim = soap_desc.getDim();
+        if (auto dim_attr = soap_node.attribute("dimensions"); dim_attr && dim_attr.as_ullong() != dim) {
+            JGAP_LOG_AND_THROW(
+                "QUIP XML SOAP dimensions mismatch: XML has {}, SoapDescriptor computed {}", dim_attr.as_ullong(), dim
+            );
+        }
+
+        // Kernel parsing
+        const double delta = soap_node.attribute("signal_variance") ? soap_node.attribute("signal_variance").as_double()
+                                                                    : std::stod(param_map.at("delta"));
+
+        const int cov_type_int = soap_node.attribute("covariance_type").as_int(0);
+        std::string cov_type_str =
+            param_map.contains("covariance_type") ? toLowerCopy(param_map["covariance_type"]) : "";
+        if (cov_type_str.empty() && soap_node.attribute("covariance_type")) {
+            cov_type_str = toLowerCopy(soap_node.attribute("covariance_type").as_string());
+        }
+
+        ValuePtr<DynamicKernel> kernel;
+        if (cov_type_int == 2 || cov_type_str == "dot_product") {
+            double zeta = 1.0;
+            if (soap_node.attribute("zeta")) {
+                zeta = soap_node.attribute("zeta").as_double();
+            } else if (param_map.contains("zeta")) {
+                zeta = std::stod(param_map["zeta"]);
+            } else if (param_map.contains("soap_exponent")) {
+                zeta = std::stod(param_map["soap_exponent"]);
+            } else if (soap_node.child("theta")) {
+                std::istringstream iss(soap_node.child("theta").first_child().value());
+                iss >> zeta;
+            }
+            kernel = DotProductKernel(delta, zeta);
+        } else if (cov_type_int == 1 || cov_type_str == "ard_se") {
+            double theta = 1.0;
+            if (param_map.contains("theta_uniform")) {
+                theta = std::stod(param_map["theta_uniform"]);
+            } else if (soap_node.child("theta")) {
+                std::istringstream iss(soap_node.child("theta").first_child().value());
+                iss >> theta;
+            }
+            kernel = DynamicSquaredExpKernel(delta, std::vector<double>(dim, theta), 0);
+        } else {
+            JGAP_LOG_AND_THROW(
+                "Unsupported covariance_type for SOAP in QUIP XML (int={}, str='{}')", cov_type_int, cov_type_str
+            );
+        }
+
+        // Sparse points and coefficients
+        std::vector<double> coeffs;
+        std::vector<double> flat_sparse;
+        const bool has_external_file = soap_node.attribute("sparseX_filename")
+                                       && std::string(soap_node.attribute("sparseX_filename").as_string()) != "";
+
+        for (pugi::xml_node pt: soap_node.children("sparseX")) {
+            const double alpha_val = pt.attribute("alpha").as_double();
+            const double sparse_cutoff =
+                pt.attribute("sparseCutoff") ? pt.attribute("sparseCutoff").as_double(1.0) : 1.0;
+            coeffs.push_back(alpha_val * sparse_cutoff);
+
+            if (!has_external_file) {
+                const size_t base_offset = flat_sparse.size();
+                flat_sparse.resize(base_offset + dim, 0.0);
+
+                if (pt.child("sparseX_slice")) {
+                    for (pugi::xml_node slice: pt.children("sparseX_slice")) {
+                        const size_t start = slice.attribute("start").as_ullong();
+                        const size_t end = slice.attribute("end").as_ullong();
+                        std::istringstream iss(slice.first_child().value());
+                        for (size_t idx = start; idx <= end; ++idx) {
+                            if (idx < 1 || idx > dim) {
+                                JGAP_LOG_AND_THROW("sparseX_slice index {} out of range [1, {}]", idx, dim);
+                            }
+                            if (!(iss >> flat_sparse[base_offset + idx - 1])) {
+                                JGAP_LOG_AND_THROW("Failed reading sparseX_slice value at index {}", idx);
+                            }
+                        }
+                    }
+                } else {
+                    std::istringstream iss(pt.first_child().value());
+                    for (size_t d = 0; d < dim; ++d) {
+                        if (!(iss >> flat_sparse[base_offset + d])) {
+                            JGAP_LOG_AND_THROW("Failed reading inline sparseX value at dim {}", d);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (has_external_file) {
+            const std::string points_filename =
+                resolveSparseX(base_dir, soap_node.attribute("sparseX_filename").as_string());
+            std::ifstream fin(points_filename);
+            if (!fin.is_open()) {
+                JGAP_LOG_AND_THROW("Could not open SOAP sparseX file {}", points_filename);
+            }
+            flat_sparse.resize(coeffs.size() * dim);
+            for (size_t i = 0; i < flat_sparse.size(); ++i) {
+                if (!(fin >> flat_sparse[i])) {
+                    JGAP_LOG_AND_THROW(
+                        "Unexpected EOF reading SOAP sparseX file '{}' at element {} / {}",
+                        points_filename,
+                        i,
+                        flat_sparse.size()
+                    );
+                }
+            }
+        }
+
+        DynamicDescriptors sparse_points(std::move(flat_sparse), dim);
+        return DynamicGapComponent(std::move(soap_desc), std::move(kernel), std::move(sparse_points), coeffs);
     }
 }

@@ -49,6 +49,11 @@ namespace jgap {
     template class CauchyKernelSerialization<3, 1>;
     template class CauchyKernelSerialization<4, 0>;
     template class CauchyKernelSerialization<4, 1>;
+    template class CauchyKernelSerialization<5, 0>;
+    template class CauchyKernelSerialization<5, 1>;
+    template class CauchyKernelSerialization<6, 0>;
+    template class CauchyKernelSerialization<6, 1>;
+    template class CauchyKernelSerialization<7, 0>;
 
     using CauchySer_1_0 = CauchyKernelSerialization<1, 0>;
     using CauchySer_1_1 = CauchyKernelSerialization<1, 1>;
@@ -58,6 +63,11 @@ namespace jgap {
     using CauchySer_3_1 = CauchyKernelSerialization<3, 1>;
     using CauchySer_4_0 = CauchyKernelSerialization<4, 0>;
     using CauchySer_4_1 = CauchyKernelSerialization<4, 1>;
+    using CauchySer_5_0 = CauchyKernelSerialization<5, 0>;
+    using CauchySer_5_1 = CauchyKernelSerialization<5, 1>;
+    using CauchySer_6_0 = CauchyKernelSerialization<6, 0>;
+    using CauchySer_6_1 = CauchyKernelSerialization<6, 1>;
+    using CauchySer_7_0 = CauchyKernelSerialization<7, 0>;
 
     REGISTER_SERIALIZATION(CauchySer_1_0, Kernel<1>);
     REGISTER_SERIALIZATION(CauchySer_1_1, Kernel<2>);
@@ -67,4 +77,9 @@ namespace jgap {
     REGISTER_SERIALIZATION(CauchySer_3_1, Kernel<4>);
     REGISTER_SERIALIZATION(CauchySer_4_0, Kernel<4>);
     REGISTER_SERIALIZATION(CauchySer_4_1, Kernel<5>);
+    REGISTER_SERIALIZATION(CauchySer_5_0, Kernel<5>);
+    REGISTER_SERIALIZATION(CauchySer_5_1, Kernel<6>);
+    REGISTER_SERIALIZATION(CauchySer_6_0, Kernel<6>);
+    REGISTER_SERIALIZATION(CauchySer_6_1, Kernel<7>);
+    REGISTER_SERIALIZATION(CauchySer_7_0, Kernel<7>);
 }

@@ -18,7 +18,14 @@ namespace jgap {
         double getCutoff() const override { return cutoff; }
         double getCutoffTransitionWidth() const { return cutoff - r_min; }
 
-        double evaluate(double r) const override { return CutoffFunction::evaluate(r); }
+        double evaluate(double r) const override { return evaluateValue(r); }
+
+        inline double evaluateValue(double r) const noexcept {
+            if (r <= r_min) return 1.0;
+            if (r >= cutoff) [[unlikely]]
+                return 0.0;
+            return 0.5 * (std::cos((r - r_min) * pi_over_w) + 1.0);
+        }
 
         std::tuple<double, double> evaluateAndDifferentiate(double r) const override final {
             if (r <= r_min) return {1.0, 0.0};

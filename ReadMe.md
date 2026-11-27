@@ -149,7 +149,7 @@ As shown above, the block-incremental solvers reduce peak memory consumption by 
 If you use **JGAP** in your work, please cite:
 
 * **[1] JGAP**:  
-  > J. Baļzins, *Efficient training and tabulation of Gaussian approximation potentials*, Master's thesis (University of Helsinki, 2026) [link will be added after it would be published in [helda.helsinki.fi](https://helda.helsinki.fi)].
+  > J. Baļzins, *Efficient training and tabulation of Gaussian approximation potentials*, Master's thesis (University of Helsinki, 2026), http://hdl.handle.net/10138/641124.
 
 If you use **GAP** (Gaussian Approximation Potentials), please cite:
 
@@ -158,11 +158,11 @@ If you use **GAP** (Gaussian Approximation Potentials), please cite:
 
 If you use **tabGAP** (tabulation and tabulated potentials), please cite:
 
-* **[3] tabGAP (Complex Alloys)**:  
-  > J. Byggmästar, K. Nordlund, and F. Djurabekova, *Simple machine-learned interatomic potentials for complex alloys*, Phys. Rev. Materials 6, 083801 (2022), https://doi.org/10.1103/PhysRevMaterials.6.083801, https://arxiv.org/abs/2203.08458.
-
-* **[4] tabGAP (Refractory HEAs)**:  
+* **[3] tabGAP (The original introduction of 2b+3b-tabGAPs)**:  
   > J. Byggmästar, K. Nordlund, and F. Djurabekova, *Modeling refractory high-entropy alloys with efficient machine-learned interatomic potentials: Defects and segregation*, Phys. Rev. B 104, 104101 (2021), https://doi.org/10.1103/PhysRevB.104.104101, https://arxiv.org/abs/2106.03369.
+
+* **[4] tabGAP (Introduction of tabulated EAM descriptors in tabGAPs)**:  
+  > J. Byggmästar, K. Nordlund, and F. Djurabekova, *Simple machine-learned interatomic potentials for complex alloys*, Phys. Rev. Materials 6, 083801 (2022), https://doi.org/10.1103/PhysRevMaterials.6.083801, https://arxiv.org/abs/2203.08458.
 
 ---
 

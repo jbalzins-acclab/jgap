@@ -12,11 +12,17 @@
 #include "jgap/core/potentials/CompositePotential.hpp"
 #include "jgap/core/potentials/coulomb/ScreenedCoulombPotential.hpp"
 #include "jgap/core/potentials/gap/GapPotential.hpp"
+#include "jgap/core/potentials/gap/component/DynamicGapComponent.hpp"
 #include "jgap/core/potentials/gap/component/ManyBodyGapComponent.hpp"
 #include "jgap/core/potentials/gap/component/ThreeBodyGapComponent.hpp"
 #include "jgap/core/potentials/gap/component/TwoBodyGapComponent.hpp"
 #include "jgap/core/potentials/isolated/IsolatedAtomPotential.hpp"
 #include "jgap/core/sparsification/HistogramUniformSparsifier.hpp"
+#include "jgap/impl/kernels/DotProductKernel.hpp"
+#include "jgap/impl/sparsification/CurSparsifier.hpp"
+#include "jgap/impl/sparsification/FpsSparsifier.hpp"
+#include "jgap/impl/sparsification/RandomSparsifier.hpp"
+#include "jgap/impl/transform/manybody/SoapDescriptor.hpp"
 #include "jgap/impl/transform/nbody/2b/PairDistanceTransformation.hpp"
 #include "jgap/impl/transform/nbody/2b/eam/CoscutoffPairFunction.hpp"
 #include "jgap/impl/transform/nbody/2b/eam/FSGenPairFunction.hpp"
@@ -264,6 +270,77 @@ namespace jgap::utils {
                     if (comp.nSparsePoints() == 0) return std::nullopt;
                     return ValuePtr<GapComponent>(std::move(comp));
                 });
+            }
+        }
+
+        // ====================================================================================
+        // SOAP Components
+        // ====================================================================================
+        std::set<Species> specific_soap_species;
+        for (const auto& p : params.species_soap) {
+            if (p.species.has_value()) {
+                specific_soap_species.insert(*p.species);
+            }
+        }
+
+        auto queueSoapComponent = [&](const Species& central_species, const StandardGapSoapParams& p) {
+            if (p.n_sparse == 0) return;
+            component_builders.push_back(
+                [&training_data, &all_species, central_species, p, seed = params.seed]() -> std::optional<ValuePtr<GapComponent>> {
+                    SoapParams sp;
+                    sp.cutoff = p.cutoff;
+                    sp.cutoff_transition_width = p.cutoff_width;
+                    sp.n_max = p.n_max;
+                    sp.l_max = p.l_max;
+                    sp.atom_sigma = p.atom_sigma;
+                    sp.radial_basis = p.radial_basis;
+                    sp.central_weight = p.central_weight;
+                    sp.diagonal_radial = p.diagonal_radial;
+                    sp.normalise = p.normalise;
+                    sp.covariance_sigma0 = p.covariance_sigma0;
+                    sp.central_species = {central_species};
+                    if (!p.neighbour_species.empty()) {
+                        sp.neighbour_species = p.neighbour_species;
+                    } else {
+                        sp.neighbour_species.assign(all_species.begin(), all_species.end());
+                    }
+                    sp.central_reference_all_species =
+                        p.central_reference_all_species.value_or(sp.neighbour_species.size() == 1);
+
+                    ValuePtr<DynamicDescriptorGenerator> desc_ptr(SoapDescriptor(std::move(sp)));
+                    ValuePtr<DynamicKernel> kernel_ptr(DotProductKernel(p.energy_scale, p.zeta));
+
+                    std::unique_ptr<DynamicSparsifier> sparsifier;
+                    switch (p.sparsifier_type) {
+                        case SoapSparsifierType::CUR:
+                            sparsifier = std::make_unique<CurSparsifier>(seed, p.n_sparse);
+                            break;
+                        case SoapSparsifierType::FPS:
+                            sparsifier = std::make_unique<FpsSparsifier>(seed, p.n_sparse);
+                            break;
+                        case SoapSparsifierType::Random:
+                            sparsifier = std::make_unique<RandomSparsifier>(seed, p.n_sparse);
+                            break;
+                    }
+
+                    DynamicGapComponent comp(desc_ptr, kernel_ptr, *sparsifier, training_data);
+                    if (comp.nSparsePoints() == 0) return std::nullopt;
+                    return ValuePtr<GapComponent>(std::move(comp));
+                }
+            );
+        };
+
+        for (const auto& p : params.species_soap) {
+            if (p.species.has_value() && all_species.contains(*p.species)) {
+                queueSoapComponent(*p.species, p);
+            }
+        }
+
+        if (params.default_soap.has_value()) {
+            for (const auto& central_species : all_species) {
+                if (!specific_soap_species.contains(central_species)) {
+                    queueSoapComponent(central_species, *params.default_soap);
+                }
             }
         }
 
